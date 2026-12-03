@@ -88,6 +88,12 @@ View on GitHub: [`packages/contracts/foundry.toml`](https://github.com/NVNM-Chai
 
 You can now pass `--rpc-url nvnm_devnet` or `--rpc-url nvnm_testnet` instead of a full URL. For all endpoints, see [Network details](/resources/network-details).
 
+The demo dApp doesn't define a Mainnet endpoint. To deploy to NVNM Chain Mainnet, add one to `[rpc_endpoints]`, then pass `--rpc-url nvnm_mainnet`:
+
+```toml title="packages/contracts/foundry.toml"
+nvnm_mainnet = "https://rpc.nvnm.mainnet.nvnmchain.io" # chain id 7872
+```
+
 ### Write the contract
 
 `CheckIn` lets each address check in once with a short text. Each record is immutable and keeps its 1-based position in the global order. The text limit counts **UTF-8 bytes, not characters**: 128 ASCII characters fit, but only about 42 CJK characters.
@@ -243,8 +249,9 @@ Foundry adds a `--tempo.fee-token <ADDRESS>` flag to `forge script`, `forge crea
   </Step>
 
   <Step title="Fund the deployer">
-    Gas is paid in a TIP-20 stablecoin, not a native token. Fund the deployer address from the network faucet before you broadcast:
+    Gas is paid in a TIP-20 stablecoin, not a native token. Fund the deployer address with nUSD before you broadcast:
 
+    - Mainnet: there is no faucet. Transfer nUSD you already hold to the deployer address. Mainnet nUSD carries real value.
     - Testnet: [nUSD faucet](/getting-started/nusd-faucet-testnet)
     - Devnet: [nUSD faucet](/developer-guides/pathusd-faucet-devnet)
   </Step>
