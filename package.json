@@ -13,6 +13,7 @@
     "preview": "opennextjs-cloudflare preview",
     "start": "next start",
     "lint": "eslint",
+    "security:check": "node scripts/check-security-posture.mjs",
     "test": "vitest run",
     "test:watch": "vitest"
   },
