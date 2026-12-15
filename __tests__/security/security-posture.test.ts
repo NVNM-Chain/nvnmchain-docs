@@ -19,6 +19,7 @@ import {
   detectSurfaces,
   hasUseServerDirective,
   imageOptimizationEnabled,
+  imagesObjectBody,
   npmLockVersions,
   persistentCacheConfigured,
   pnpmLockVersions,
@@ -148,8 +149,18 @@ describe('stripComments', () => {
 })
 
 describe('surface detection helpers', () => {
+  it('reads the images object body with nested braces', () => {
+    expect(imagesObjectBody('x = { images: { a: [{ b: 1 }], c: 2 }, d: 3 }')).toBe(' a: [{ b: 1 }], c: 2 ')
+    expect(imagesObjectBody('x = { reactStrictMode: true }')).toBeNull()
+  })
+
   it('treats `images.unoptimized: true` as image optimization off', () => {
     expect(imageOptimizationEnabled(SAFE_NEXT_CONFIG)).toBe(false)
+  })
+
+  it('still reads it as off when nested image options come first', () => {
+    const config = `const nextConfig = { images: { remotePatterns: [{ hostname: 'example.com' }], unoptimized: true } }`
+    expect(imageOptimizationEnabled(config)).toBe(false)
   })
 
   it.each([
@@ -157,6 +168,9 @@ describe('surface detection helpers', () => {
     ['unoptimized false', 'const nextConfig = { images: { unoptimized: false } }'],
     ['remote patterns only', 'const nextConfig = { images: { remotePatterns: [] } }'],
     ['flag commented out', stripComments('const nextConfig = { images: { /* unoptimized: true */ } }')],
+    ['a later assignment', `${SAFE_NEXT_CONFIG}\nnextConfig.images.unoptimized = false`],
+    ['a spread after the flag', 'const nextConfig = { images: { unoptimized: true, ...overrides } }'],
+    ['a second images object', 'const a = { images: { unoptimized: true } }\nconst b = { ...a, images: {} }'],
   ])('treats %s as image optimization on', (_label, config) => {
     expect(imageOptimizationEnabled(config)).toBe(true)
   })
@@ -166,15 +180,23 @@ describe('surface detection helpers', () => {
     expect(rewritesConfigured('const nextConfig = { async rewrites() { return [] } }')).toBe(true)
   })
 
-  it('detects an OpenNext cache override', () => {
+  it('detects an OpenNext cache override, including shorthand', () => {
     expect(persistentCacheConfigured('defineCloudflareConfig({})')).toBe(false)
     expect(persistentCacheConfigured('defineCloudflareConfig({ incrementalCache: r2IncrementalCache })')).toBe(true)
+    expect(persistentCacheConfigured('defineCloudflareConfig({ incrementalCache })')).toBe(true)
   })
 
   it('detects a `use server` directive at file or function level', () => {
     expect(hasUseServerDirective(`'use server'\nexport async function save() {}`)).toBe(true)
-    expect(hasUseServerDirective(`async function save() {\n  "use server"\n}`)).toBe(true)
+    expect(hasUseServerDirective(`async function save() {\n  "use server";\n}`)).toBe(true)
+    expect(hasUseServerDirective(`const save = async () => { 'use server' }`)).toBe(true)
+  })
+
+  it('ignores `use server` text that is not a directive', () => {
     expect(hasUseServerDirective(`'use client'\nconst label = "how to use server components"`)).toBe(false)
+    expect(hasUseServerDirective(`const directives = [\n  'use server',\n  'use client',\n]`)).toBe(false)
+    const sample = 'const sample = `\n\'use server\'\nexport async function save() {}\n`'
+    expect(hasUseServerDirective(stripComments(sample, { blankTemplates: true }))).toBe(false)
   })
 })
 
@@ -201,6 +223,22 @@ describe('detectSurfaces', () => {
       new Set(['image-optimization', 'rewrites', 'middleware', 'persistent-cache', 'server-actions']),
     )
     expect(ids.filter((id) => id === 'middleware')).toHaveLength(2)
+  })
+
+  it('finds a Server Action in a module outside the app directories', () => {
+    const root = fixture({ 'next.config.mjs': SAFE_NEXT_CONFIG, 'actions.js': `'use server'\nexport async function save() {}` })
+    expect(detectSurfaces(root).map((surface) => surface.id)).toEqual(['server-actions'])
+  })
+
+  it('skips tests, build output and installed packages', () => {
+    const action = `'use server'\nexport async function save() {}`
+    const root = fixture({
+      'next.config.mjs': SAFE_NEXT_CONFIG,
+      '__tests__/actions.test.ts': action,
+      '.next/server/actions.js': action,
+      'node_modules/pkg/index.js': action,
+    })
+    expect(detectSurfaces(root)).toEqual([])
   })
 
   it('ignores a proxy file that is not at the project or src root', () => {

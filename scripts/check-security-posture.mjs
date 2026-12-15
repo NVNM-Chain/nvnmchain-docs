@@ -57,15 +57,28 @@ export const SURFACES = {
 const NEXT_CONFIG_FILES = ['next.config.mjs', 'next.config.js', 'next.config.ts', 'next.config.cjs']
 const MIDDLEWARE_BASENAMES = ['middleware', 'proxy']
 const SOURCE_EXTENSIONS = ['.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs']
-const SOURCE_DIRS = ['app', 'lib', 'src', 'pages', 'components']
-const SKIP_DIRS = new Set(['node_modules', '.next', '.open-next', '.source', '.wrangler', '.git'])
+// Directories that never hold application modules.
+const SKIP_DIRS = new Set([
+  'node_modules',
+  '.next',
+  '.open-next',
+  '.source',
+  '.wrangler',
+  '.git',
+  '.github',
+  '__tests__',
+  'public',
+])
 
 /**
  * Remove comments so commented-out config does not count. String contents are
- * kept, so a `//` inside a string literal (a URL, say) survives.
+ * kept, so a `//` inside a string literal (a URL, say) survives. With
+ * `blankTemplates`, the text of template literals is dropped as well, so a
+ * code sample inside one is not read as code.
  * @param {string} source
+ * @param {{ blankTemplates?: boolean }} [options]
  */
-export function stripComments(source) {
+export function stripComments(source, { blankTemplates = false } = {}) {
   let out = ''
   let i = 0
   /** @type {string | null} */
@@ -74,13 +87,18 @@ export function stripComments(source) {
     const ch = source[i]
     const next = source[i + 1]
     if (quote) {
-      out += ch
+      const keep = !(blankTemplates && quote === '`')
       if (ch === '\\') {
-        out += next ?? ''
+        if (keep) out += ch + (next ?? '')
         i += 2
         continue
       }
-      if (ch === quote) quote = null
+      if (ch === quote) {
+        quote = null
+        out += ch
+      } else if (keep || ch === '\n') {
+        out += ch
+      }
       i += 1
     } else if (ch === '"' || ch === "'" || ch === '`') {
       quote = ch
@@ -98,6 +116,24 @@ export function stripComments(source) {
     }
   }
   return out
+}
+
+/**
+ * The text between the braces of the first `images: { ... }` object, with
+ * nested braces matched. Returns null when there is no such object.
+ * @param {string} source comment-stripped source
+ */
+export function imagesObjectBody(source) {
+  const start = /\bimages\s*:\s*\{/.exec(source)
+  if (!start) return null
+  let depth = 1
+  const from = start.index + start[0].length
+  for (let i = from; i < source.length; i += 1) {
+    if (source[i] === '{') depth += 1
+    else if (source[i] === '}') depth -= 1
+    if (depth === 0) return source.slice(from, i)
+  }
+  return null
 }
 
 /**
@@ -216,9 +252,23 @@ export function checkFrameworkCurrency(root) {
   return problems
 }
 
-/** @param {string} config comment-stripped Next.js config source */
+/**
+ * Image optimization counts as off only when the config says so in the one
+ * plain way: a single `images` object holding `unoptimized: true`, with no
+ * spread and no second mention of `images` or `unoptimized` that could
+ * override it. Anything else is treated as on and needs an acknowledgement.
+ * @param {string} config comment-stripped Next.js config source
+ */
 export function imageOptimizationEnabled(config) {
-  return !/\bimages\s*:\s*\{[^{}]*\bunoptimized\s*:\s*true\b/.test(config)
+  const images = imagesObjectBody(config)
+  if (images === null) return true
+  const mentions = (/** @type {RegExp} */ pattern) => (config.match(pattern) ?? []).length
+  const plain =
+    /\bunoptimized\s*:\s*true\b/.test(images) &&
+    !images.includes('...') &&
+    mentions(/\bimages\b/g) === 1 &&
+    mentions(/\bunoptimized\b/g) === 1
+  return !plain
 }
 
 /** @param {string} config comment-stripped Next.js config source */
@@ -226,14 +276,21 @@ export function rewritesConfigured(config) {
   return /\brewrites\b/.test(config)
 }
 
-/** @param {string} config comment-stripped open-next.config.ts source */
+/**
+ * Any mention counts, so the shorthand `{ incrementalCache }` is caught too.
+ * @param {string} config comment-stripped open-next.config.ts source
+ */
 export function persistentCacheConfigured(config) {
-  return /\b(incrementalCache|tagCache|enableCacheInterception)\s*:/.test(config)
+  return /\b(incrementalCache|tagCache|enableCacheInterception)\b/.test(config)
 }
 
-/** @param {string} source comment-stripped module source */
+/**
+ * A directive is a string literal that is a whole statement. Pass source
+ * stripped with `blankTemplates` so template literal text is ignored.
+ * @param {string} source comment-stripped module source
+ */
 export function hasUseServerDirective(source) {
-  return /(^|[;{}\n])\s*(['"])use server\2/.test(source)
+  return /(^|[;{}\n])[ \t]*(['"])use server\2[ \t]*(;|\r?\n|\}|$)/.test(source)
 }
 
 /**
@@ -284,11 +341,10 @@ export function detectSurfaces(root) {
     enabled.push({ id: 'persistent-cache', detail: openNextConfig })
   }
 
-  for (const dir of SOURCE_DIRS) {
-    for (const file of sourceFiles(join(root, dir))) {
-      if (hasUseServerDirective(stripComments(readFileSync(file, 'utf8')))) {
-        enabled.push({ id: 'server-actions', detail: file })
-      }
+  // A Server Action can live in any module the app imports, so scan them all.
+  for (const file of sourceFiles(root)) {
+    if (hasUseServerDirective(stripComments(readFileSync(file, 'utf8'), { blankTemplates: true }))) {
+      enabled.push({ id: 'server-actions', detail: file })
     }
   }
 
