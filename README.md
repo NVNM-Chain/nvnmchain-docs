@@ -53,6 +53,7 @@ Open `http://localhost:3000`.
 pnpm lint
 pnpm test
 pnpm build
+pnpm security:check
 ```
 
 ## Build and deployment
@@ -84,3 +85,46 @@ pnpm deploy
 ```bash
 pnpm preview
 ```
+
+## Security posture
+
+The site is public, so CI checks the framework pin and the request-handling surface on every pull request (`.github/workflows/ci.yml`).
+
+```bash
+pnpm security:check
+```
+
+Add `--advisories` to also query the npm advisory database:
+
+```bash
+node scripts/check-security-posture.mjs --advisories
+```
+
+The check fails when:
+
+- `pnpm-lock.yaml` and `package-lock.json` resolve different `next` versions. Update both lockfiles in the same change.
+- The resolved `next` release is below the minimum patched release in `scripts/check-security-posture.mjs`, or has a published advisory.
+- One of these surfaces is switched on without being acknowledged:
+
+| Surface | Switched on by |
+| --- | --- |
+| `image-optimization` | Removing `images.unoptimized: true` from `next.config.mjs` |
+| `middleware` | Adding `middleware.*` or `proxy.*` at the project root or in `src/` |
+| `rewrites` | Adding `rewrites` to `next.config.mjs` |
+| `persistent-cache` | Setting `incrementalCache`, `tagCache`, or `enableCacheInterception` in `open-next.config.ts` |
+| `server-actions` | Adding a `use server` directive |
+
+Each surface widens the set of Next.js advisories that apply to the deployment. To enable one:
+
+1. Upgrade `next` to the latest patched release first.
+2. Add the surface id to `acknowledged` in `security-posture.json` in the same pull request.
+3. Ask for a security review of that pull request.
+
+### Deployed branches
+
+| Branch | Site |
+| --- | --- |
+| `releases/next` | `docs.nvnmchain.io`, `docs.nvnm.testnet.nvnmchain.io` |
+| `main` | `legacy.docs.nvnmchain.io` |
+
+A scheduled CI job runs the advisory check against both branches every day. When it fails, upgrade `next` on the affected branch, redeploy that site, and raise the matching floor in `scripts/check-security-posture.mjs`.
