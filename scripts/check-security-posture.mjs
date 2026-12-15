@@ -146,9 +146,11 @@ export function checkNextVersion(version, floors = NEXT_MIN_PATCHED) {
  * @returns {string[]}
  */
 export function pnpmLockVersions(lockfile, name) {
-  const escaped = name.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')
-  const pattern = new RegExp(`^  '?${escaped}@(\\d+\\.\\d+\\.\\d+[^:('\\s]*)'?:`, 'gm')
-  return [...new Set([...lockfile.matchAll(pattern)].map((m) => m[1]))]
+  // Package keys look like `  next@16.4.5:` or `  '@scope/name@1.2.3':`.
+  // Snapshot keys carry a `(peer@x)` suffix before the colon and do not match.
+  const key = /^  '?((?:@[^/\s'@]+\/)?[^/\s'@]+)@(\d+\.\d+\.\d+[^:('\s]*)'?:/gm
+  const versions = [...lockfile.matchAll(key)].filter((m) => m[1] === name).map((m) => m[2])
+  return [...new Set(versions)]
 }
 
 /**

@@ -81,8 +81,9 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      # Lint, test and build need no dependency install scripts.
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Lint
         run: pnpm lint
