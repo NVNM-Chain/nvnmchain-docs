@@ -66,7 +66,7 @@ jobs:
         run: node scripts/check-security-posture.mjs --root target --advisories
 
   build:
-    name: Lint and build
+    name: Lint, test and build
     if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:
@@ -81,17 +81,15 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      # Lint, test and build need no dependency install scripts.
+      # Lint, tests and the build need no dependency install scripts.
       - name: Install dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       - name: Lint
         run: pnpm lint
 
-      # Only the security suite runs here for now: several content and
-      # component tests are stale and fail on this branch.
-      - name: Security posture tests
-        run: pnpm exec vitest run __tests__/security
+      - name: Test
+        run: pnpm test
 
       - name: Build
         run: pnpm build
