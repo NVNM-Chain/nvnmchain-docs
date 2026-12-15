@@ -40,8 +40,8 @@ jobs:
   # Each branch listed here builds a public site: `releases/next` serves
   # docs.nvnmchain.io and `main` serves legacy.docs.nvnmchain.io. A new
   # framework advisory fails this job even when nothing was merged.
-  deployed-branches:
-    name: Advisories (${{ matrix.ref }})
+  # No explicit `name`, so each run is labelled "advisories (<branch>)".
+  advisories:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     strategy:
