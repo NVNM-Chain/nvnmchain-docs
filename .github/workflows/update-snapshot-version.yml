@@ -5,6 +5,13 @@ on:
     - cron: '0 10 * * *'
   workflow_dispatch:
 
+# TARGET BRANCH: this workflow maintains the NVNM Chain L2 (Cosmos SDK) docs,
+# which live on `main`. The repository default branch (`releases/next`) holds
+# the NVNM Chain L1 docs, which do not contain FILE_PATH.
+# GitHub always runs `schedule` from the default branch's copy of this file and
+# checks out the default branch, so the job pins every checkout and PR to
+# TARGET_BRANCH instead of relying on the triggering ref.
+
 # NVNM Chain snapshots live in a single R2 bucket (nvnmchain-snapshot) that is
 # exposed through TWO separate Cloudflare zones / custom domains:
 #   - mainnet: snapshots.mainnet.nvnmchain.io  (zone mainnet.nvnmchain.io)
@@ -41,6 +48,7 @@ on:
 #   NVNM_CHAIN_BOT_GPG_PASSPHRASE
 
 env:
+  TARGET_BRANCH: main
   REVIEWERS: ""
   BUCKET_NAME: nvnmchain-snapshot
   FILE_PATH: content/docs/operators/node-setup-and-deployment/validator-nodes/download-nodes-snapshots.mdx
@@ -84,6 +92,15 @@ jobs:
 
     steps:
     - uses: actions/checkout@v4
+      with:
+        ref: ${{ env.TARGET_BRANCH }}
+
+    - name: Verify target file exists
+      run: |
+        if [[ ! -f "$FILE_PATH" ]]; then
+          echo "::error::$FILE_PATH not found on $TARGET_BRANCH"
+          exit 1
+        fi
 
     - name: Generate GitHub App token
       id: app-token
@@ -297,7 +314,7 @@ jobs:
           This PR updates the snapshot height numbers in download-nodes-snapshots.mdx
           Please accept if you are ok with it, otherwise feel free to reject.
         commit-message: "chore(ci): Update snapshots height numbers"
-        base: "main"
+        base: ${{ env.TARGET_BRANCH }}
         branch: "devops/update-snapshot-height-automated"
         token: ${{ steps.app-token.outputs.token }}
         author: "nvnm-chain-bot <gcp-security-admins+github-nvnm-chain-bot@mantra.finance>"
