@@ -1,0 +1,203 @@
+---
+title: "Snapshots"
+description: "Restore an NVNM Chain (L1) node datadir from a public snapshot"
+icon: "database"
+---
+
+This page explains how to restore an NVNM Chain (L1) node from a public snapshot instead of syncing from genesis.
+
+A snapshot is a copy of a node's datadir at a recent block. It holds execution state, static files, and the consensus directory. `tempo download` fetches a snapshot from its `manifest.json` and verifies every file against the BLAKE3 checksum in the manifest.
+
+## How snapshots are published
+
+- A new snapshot is taken every 4 hours, at `00:00`, `04:00`, `08:00`, `12:00`, `16:00`, and `20:00` UTC.
+- `latest.json` on the snapshot host names the newest snapshot. Its `manifest_url` points at that snapshot's `manifest.json`.
+- The download host serves the same newest manifest at a fixed path, `/<chain-id>/manifest.json`. Use it when you want a URL that never changes.
+- The download host also serves a page in your browser that lists available snapshots, their sizes, and the components they contain.
+
+## Before you start
+
+- Install the NVNM Chain build of `tempo`, from [`NVNM-Chain/nvnmchain-tempo`](https://github.com/NVNM-Chain/nvnmchain-tempo) or the `ghcr.io/nvnm-chain/tempo` image. Upstream Tempo builds do not know NVNM Chain networks.
+- Install `curl` and `jq`.
+- Restore into an **empty** datadir. Never point a restore at a datadir a running node uses.
+
+<Warning>
+  `tempo download --force` deletes `db`, `rocksdb`, `static_files`, `reth.toml`, and the consensus directory in the target datadir without asking. Use `--force` only on a datadir you intend to replace.
+</Warning>
+
+## Choose a component profile
+
+Pass one of these flags to `tempo download`:
+
+| Flag | Downloads | Use for |
+| :-- | :-- | :-- |
+| `--minimal` | State, headers, transactions, and changesets. This is also the default with `--non-interactive`. | Smallest download. Syncing a follower node. |
+| `--full` | The component set that matches default full-node pruning. | RPC nodes that serve recent history. |
+| `--archive` | Every available component, with no pruning. | Archive nodes and indexers. |
+
+To see exactly what a profile downloads without downloading it, add `--print-plan-json`.
+
+<Tabs>
+  <Tab title="NVNM Chain L1: Mainnet">
+# Mainnet
+
+`nvnm-mainnet` (EVM Chain ID `7872`). See [Network Details](/resources/network-details) for RPC and explorer endpoints.
+
+| Resource | URL |
+| :-- | :-- |
+| Snapshot browser | [https://download.nvnm.mainnet.nvnmchain.io](https://download.nvnm.mainnet.nvnmchain.io) |
+| Latest snapshot pointer | `https://snapshot.nvnm.mainnet.nvnmchain.io/latest.json` |
+| Latest manifest (fixed URL) | `https://download.nvnm.mainnet.nvnmchain.io/7872/manifest.json` |
+
+<Steps>
+  <Step title="Check the latest snapshot">
+    ```bash
+    curl -s https://snapshot.nvnm.mainnet.nvnmchain.io/latest.json | jq .
+    ```
+
+    The response names the snapshot block and its manifest:
+
+    ```json
+    {
+      "block": 3719751,
+      "snapshot_id": "3719751-1797912326",
+      "manifest_url": "https://snapshot.nvnm.mainnet.nvnmchain.io/snapshots/3719751-1797912326/manifest.json",
+      "updated": "2026-12-22T04:07:40Z"
+    }
+    ```
+
+    `updated` should be less than about 4 hours old.
+
+  </Step>
+  <Step title="Pin the manifest">
+    Pin the manifest URL so a new snapshot published mid-download does not change what you restore:
+
+    ```bash
+    MANIFEST=$(curl -s https://snapshot.nvnm.mainnet.nvnmchain.io/latest.json | jq -r .manifest_url)
+    curl -s "$MANIFEST" | jq -r '.chain_id, .block'
+    ```
+
+    Confirm that `chain_id` is `7872`.
+
+  </Step>
+  <Step title="Download and extract the snapshot">
+    ```bash
+    tempo download \
+      --chain=nvnm-mainnet \
+      --datadir=./nvnm-mainnet-data \
+      --manifest-url="$MANIFEST" \
+      --full \
+      --non-interactive
+    ```
+
+    - `--chain=nvnm-mainnet` selects the built-in mainnet chain spec.
+    - Swap `--full` for `--minimal` or `--archive` to change the profile.
+
+  </Step>
+  <Step title="Verify the restored height">
+    ```bash
+    tempo db --datadir=./nvnm-mainnet-data stage-checkpoints get --stage finish
+    ```
+
+    The output includes `block_number`. It must equal the snapshot `block` from step 2. If no checkpoint prints, the datadir is unusable: delete it and restore again.
+
+  </Step>
+  <Step title="Next steps">
+    This guide covers restoring mainnet data only. A mainnet follower node command is not published yet.
+
+    A restored datadir alone does not make a syncing node:
+
+    - A non-validator node needs `--follow=<websocket-url>` to receive certified blocks. Execution peers carry transactions, not blocks.
+    - Without `--follow`, `tempo node` requires `--consensus.signing-key`.
+
+    Keep the restored datadir. Point `tempo node --datadir` at it once mainnet follower instructions are available.
+  </Step>
+</Steps>
+  </Tab>
+  <Tab title="NVNM Chain L1: Testnet 1">
+# Testnet
+
+`nvnm-next-testnet-1` (EVM Chain ID `787223`). See [Network Details](/resources/network-details) for RPC and explorer endpoints, and [Peers](/resources/peers) for the full node sync command.
+
+| Resource | URL |
+| :-- | :-- |
+| Snapshot browser | [https://download.nvnm.testnet.nvnmchain.io](https://download.nvnm.testnet.nvnmchain.io) |
+| Latest snapshot pointer | `https://snapshot.nvnm.testnet.nvnmchain.io/latest.json` |
+| Latest manifest (fixed URL) | `https://download.nvnm.testnet.nvnmchain.io/787223/manifest.json` |
+
+<Note>
+  On testnet, a snapshot is **required**, not optional. The testnet's state at block `0` includes data migrated from NVNM Chain L2 that the chain spec does not carry. A node started from the chain spec alone rejects block `1`.
+</Note>
+
+<Steps>
+  <Step title="Download the testnet chain spec">
+    ```bash
+    curl -fLo nvnm-testnet.json \
+      https://raw.githubusercontent.com/NVNM-Chain/nvnmchain-tempo/f6a03b7b037bb3060e9b86d0b87fc57d702597de/crates/chainspec/src/genesis/nvnm-testnet.json
+    ```
+
+  </Step>
+  <Step title="Check and pin the latest snapshot">
+    ```bash
+    curl -s https://snapshot.nvnm.testnet.nvnmchain.io/latest.json | jq .
+    MANIFEST=$(curl -s https://snapshot.nvnm.testnet.nvnmchain.io/latest.json | jq -r .manifest_url)
+    curl -s "$MANIFEST" | jq -r '.chain_id, .block'
+    ```
+
+    Confirm that `chain_id` is `787223` and `updated` is less than about 4 hours old.
+
+  </Step>
+  <Step title="Download and extract the snapshot">
+    ```bash
+    tempo download \
+      --chain=./nvnm-testnet.json \
+      --datadir=./nvnm-testnet-data \
+      --manifest-url="$MANIFEST" \
+      --minimal \
+      --non-interactive
+    ```
+
+    The `--minimal` profile is about 12 GB to download and 22 GB on disk. Swap it for `--full` or `--archive` to change the profile.
+
+  </Step>
+  <Step title="Verify the restored height">
+    ```bash
+    tempo db --datadir=./nvnm-testnet-data stage-checkpoints get --stage finish
+    ```
+
+    The output includes `block_number`. It must equal the snapshot `block` from step 2.
+
+  </Step>
+  <Step title="Generate a signing key">
+    The start command in the next step passes `--consensus.signing-key`, which takes a file path:
+
+    ```bash
+    tempo consensus generate-signing-key --output ./signing.key
+    ```
+
+    The key only gives your node a consensus P2P identity. A non-validator node never signs blocks. Keep `signing.key` private.
+
+  </Step>
+  <Step title="Start your node">
+    Run the command in step 4 on the [Peers](/resources/peers) page and add `--datadir=./nvnm-testnet-data`.
+
+  </Step>
+</Steps>
+  </Tab>
+</Tabs>
+
+## Troubleshooting
+
+| Symptom | Cause | Fix |
+| :-- | :-- | :-- |
+| A component download returns `404` | The archive the manifest names is not at that path, for example because the pinned snapshot is no longer published. | Request the failing URL from the error with `curl -I` to confirm. Then read `latest.json` again, pin the new `manifest_url`, and restore into a fresh datadir. |
+| No `finish` checkpoint after download | The download did not complete. | Delete the datadir and run `tempo download` again. |
+| Node stays at the snapshot block | The node has no source of new blocks. Execution peers do not deliver blocks. | Pass `--follow` with the network's WebSocket endpoint, as shown on [Peers](/resources/peers) for testnet. |
+
+## Validators
+
+The steps on this page restore the consensus directory along with execution state. This is safe for RPC and follower nodes, which run with `--follow` and never sign blocks.
+
+<Warning>
+  Do not restore a validator's consensus directory from a snapshot. Rolling a signer's consensus state backward makes it vote again on heights it already voted on. Validators restore execution state only and rebuild consensus state from peers. Never run two nodes with the same signing key.
+</Warning>

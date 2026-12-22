@@ -18,6 +18,7 @@
     "modules/anchoring-module",
     "---Reference---",
     "resources/network-details",
-    "resources/peers"
+    "resources/peers",
+    "resources/snapshots"
   ]
 }
