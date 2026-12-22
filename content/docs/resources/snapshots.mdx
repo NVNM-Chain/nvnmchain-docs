@@ -74,10 +74,10 @@ To see exactly what a profile downloads without downloading it, add `--print-pla
 
     ```bash
     MANIFEST=$(curl -s https://snapshot.nvnm.mainnet.nvnmchain.io/latest.json | jq -r .manifest_url)
-    curl -s "$MANIFEST" | jq -r '.chain_id, .block, .base_url'
+    curl -s "$MANIFEST" | jq -r '.chain_id, .block'
     ```
 
-    Confirm that `chain_id` is `7872` and `base_url` ends with `/`.
+    Confirm that `chain_id` is `7872`.
 
   </Step>
   <Step title="Download and extract the snapshot">
@@ -102,11 +102,15 @@ To see exactly what a profile downloads without downloading it, add `--print-pla
     The output includes `block_number`. It must equal the snapshot `block` from step 2. If no checkpoint prints, the datadir is unusable: delete it and restore again.
 
   </Step>
-  <Step title="Start your node">
-    Start `tempo node` with `--chain=nvnm-mainnet` and the same `--datadir`. The node begins syncing from the snapshot block instead of block `0`.
+  <Step title="Next steps">
+    This guide covers restoring mainnet data only. A mainnet follower node command is not published yet.
 
-    Check that the node is moving. Two `eth_blockNumber` calls a few seconds apart should return increasing values that approach the head on [https://nvnmscan.io](https://nvnmscan.io).
+    A restored datadir alone does not make a syncing node:
 
+    - A non-validator node needs `--follow=<websocket-url>` to receive certified blocks. Execution peers carry transactions, not blocks.
+    - Without `--follow`, `tempo node` requires `--consensus.signing-key`.
+
+    Keep the restored datadir. Point `tempo node --datadir` at it once mainnet follower instructions are available.
   </Step>
 </Steps>
   </Tab>
@@ -137,10 +141,10 @@ To see exactly what a profile downloads without downloading it, add `--print-pla
     ```bash
     curl -s https://snapshot.nvnm.testnet.nvnmchain.io/latest.json | jq .
     MANIFEST=$(curl -s https://snapshot.nvnm.testnet.nvnmchain.io/latest.json | jq -r .manifest_url)
-    curl -s "$MANIFEST" | jq -r '.chain_id, .block, .base_url'
+    curl -s "$MANIFEST" | jq -r '.chain_id, .block'
     ```
 
-    Confirm that `chain_id` is `787223`, `base_url` ends with `/`, and `updated` is less than about 4 hours old.
+    Confirm that `chain_id` is `787223` and `updated` is less than about 4 hours old.
 
   </Step>
   <Step title="Download and extract the snapshot">
@@ -164,8 +168,18 @@ To see exactly what a profile downloads without downloading it, add `--print-pla
     The output includes `block_number`. It must equal the snapshot `block` from step 2.
 
   </Step>
+  <Step title="Generate a signing key">
+    The start command in the next step passes `--consensus.signing-key`, which takes a file path:
+
+    ```bash
+    tempo consensus generate-signing-key --output ./signing.key
+    ```
+
+    The key only gives your node a consensus P2P identity. A non-validator node never signs blocks. Keep `signing.key` private.
+
+  </Step>
   <Step title="Start your node">
-    Follow step 4 on the [Peers](/resources/peers) page and add `--datadir=./nvnm-testnet-data`.
+    Run the command in step 4 on the [Peers](/resources/peers) page and add `--datadir=./nvnm-testnet-data`.
 
   </Step>
 </Steps>
@@ -176,13 +190,13 @@ To see exactly what a profile downloads without downloading it, add `--print-pla
 
 | Symptom | Cause | Fix |
 | :-- | :-- | :-- |
-| Consensus component returns `404` | The manifest `base_url` has no trailing `/`, so component paths resolve to the wrong folder. | Use the manifest named by `latest.json`, and confirm `base_url` ends with `/`. |
+| A component download returns `404` | The archive the manifest names is not at that path, for example because the pinned snapshot is no longer published. | Request the failing URL from the error with `curl -I` to confirm. Then read `latest.json` again, pin the new `manifest_url`, and restore into a fresh datadir. |
 | No `finish` checkpoint after download | The download did not complete. | Delete the datadir and run `tempo download` again. |
-| Node stays at the snapshot block | The node has no source of new blocks. | On testnet, pass `--follow` as shown on [Peers](/resources/peers). |
+| Node stays at the snapshot block | The node has no source of new blocks. Execution peers do not deliver blocks. | Pass `--follow` with the network's WebSocket endpoint, as shown on [Peers](/resources/peers) for testnet. |
 
 ## Validators
 
-The steps on this page restore the consensus directory along with execution state. This is safe for RPC and follower nodes, which hold no signing key.
+The steps on this page restore the consensus directory along with execution state. This is safe for RPC and follower nodes, which run with `--follow` and never sign blocks.
 
 <Warning>
   Do not restore a validator's consensus directory from a snapshot. Rolling a signer's consensus state backward makes it vote again on heights it already voted on. Validators restore execution state only and rebuild consensus state from peers. Never run two nodes with the same signing key.
