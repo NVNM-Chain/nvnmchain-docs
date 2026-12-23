@@ -33,6 +33,8 @@ export function getMDXComponents(): MDXComponents {
     Info,
     Tip,
     Warning,
+    // Mintlify's <Danger> callout renders as a warning.
+    Danger: Warning,
     Note,
     Check,
     Steps,

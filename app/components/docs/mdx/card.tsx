@@ -82,6 +82,14 @@ export function Card({ title, icon, image, href, children }: CardProps) {
   )
 
   if (href) {
+    // External cards open in a new tab, matching external links in MDX body text.
+    if (/^https?:\/\//.test(href)) {
+      return (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="block h-full">
+          {content}
+        </a>
+      )
+    }
     return <Link href={href} className="block h-full">{content}</Link>
   }
 
